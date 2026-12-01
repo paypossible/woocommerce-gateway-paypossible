@@ -1,5 +1,10 @@
 *** WooCommerce PayPossible Gateway Changelog ***
 
+2026-11-30 - version 1.2.1
+* Fix: _paypossible_order_id was only written on the first order-type webhook, so after a customer cancelled their PayPossible order and checked out again on the same WC order, the WC order kept pointing at the cancelled PayPossible order. Merchant ship / cancel / refund then hit the cancelled order and PayPossible returned 403. process_payment() now clears _paypossible_order_id when it creates a new lead, so the new PayPossible order's first webhook fills it in. The old id is recorded in _paypossible_retired_order_ids and an order note records the replacement.
+* Creating a new lead also clears _paypossible_shipped_notified, _paypossible_refunded_notified, and _paypossible_cancelled_notified, which described the previous PayPossible order (e.g. cancelling the old order set the cancel flag and would have blocked cancelling the new one).
+* Order webhooks for a retired PayPossible order id, and lead webhooks for a lead other than the current _paypossible_lead_id, are now note-only and no longer change the WC order status.
+
 2026-11-09 - version 1.2.0
 * Resume an existing PayPossible application instead of starting a new one. When process_payment() runs on an order that already has a PayPossible lead (e.g. the customer was approved, left before signing, and returns via My Account -> Orders -> Pay), the plugin GETs the lead. If it has a loan in "approved" or "customer" status and the lead's PayPossible cart still matches the order (order reference_id, tax, shipping, discount, and items by sku/price/quantity), the customer is redirected back to the original application. Previously every retry created a second application, which only saw the customer's remaining open-to-buy.
 * If the lead or cart lookup fails (network error or 5xx), checkout shows "There was an error checking your existing application. Please try again." instead of creating a duplicate application. Lookup failures are logged via wc_get_logger() (source: paypossible, stage: lead_lookup / cart_lookup).
