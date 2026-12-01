@@ -38,3 +38,6 @@ Thumbs.db
 
 # Logs
 /logs
+
+# Claude Code
+/CLAUDE.md
