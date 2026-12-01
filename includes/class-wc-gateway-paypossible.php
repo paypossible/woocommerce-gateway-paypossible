@@ -270,6 +270,7 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 		$app_url = $response_data['app_url'];
 		$lead_id = $response_data['id'];
 
+		$this->retire_paypossible_order( $order );
 		$order->update_meta_data( '_paypossible_callback_nonce', $nonce );
 		$order->update_meta_data( '_paypossible_lead_id', $lead_id );
 		$order->update_status( 'pending', __( 'Awaiting customer application.', 'woocommerce-gateway-paypossible' ) );
@@ -278,6 +279,43 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 			'result'   => 'success',
 			'redirect' => $app_url,
 		);
+	}
+
+	/**
+	 * Detach the order from its current PayPossible order before a new lead
+	 * is attached. The old PayPossible order id is moved to
+	 * _paypossible_retired_order_ids so late webhooks for it are note-only,
+	 * and the outbound notification flags are cleared because they described
+	 * the old PayPossible order. The caller saves the order.
+	 *
+	 * @param WC_Order $order The WooCommerce order.
+	 */
+	private function retire_paypossible_order( $order ) {
+		$old_pp_order_id = (string) $order->get_meta( '_paypossible_order_id' );
+		if ( '' !== $old_pp_order_id ) {
+			$retired = $this->get_retired_order_ids( $order );
+			if ( ! in_array( $old_pp_order_id, $retired, true ) ) {
+				$retired[] = $old_pp_order_id;
+				$order->update_meta_data( '_paypossible_retired_order_ids', wp_json_encode( $retired ) );
+			}
+			$order->delete_meta_data( '_paypossible_order_id' );
+			$order->add_order_note( sprintf( 'PayPossible order %s: replaced by a new customer application.', $old_pp_order_id ) );
+		}
+
+		$order->delete_meta_data( '_paypossible_shipped_notified' );
+		$order->delete_meta_data( '_paypossible_refunded_notified' );
+		$order->delete_meta_data( '_paypossible_cancelled_notified' );
+	}
+
+	/**
+	 * PayPossible order ids this WC order was previously attached to.
+	 *
+	 * @param WC_Order $order The WooCommerce order.
+	 * @return string[]
+	 */
+	private function get_retired_order_ids( $order ) {
+		$retired = json_decode( (string) $order->get_meta( '_paypossible_retired_order_ids' ), true );
+		return is_array( $retired ) ? array_map( 'strval', $retired ) : array();
 	}
 
 	/**
@@ -500,6 +538,11 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 	 * @param string   $pp_status   The PayPossible status from the event.
 	 */
 	private function handle_order_event( $order, $pp_order_id, $pp_status ) {
+		// A PayPossible order replaced by a newer application must not drive WC state.
+		if ( in_array( $pp_order_id, $this->get_retired_order_ids( $order ), true ) ) {
+			return;
+		}
+
 		if ( '' === (string) $order->get_meta( '_paypossible_order_id' ) ) {
 			$order->update_meta_data( '_paypossible_order_id', $pp_order_id );
 		}
@@ -536,6 +579,12 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 	 * @param string   $lead_status The PayPossible lead status from the event.
 	 */
 	private function handle_lead_event( $order, $lead_id, $lead_status ) {
+		// Events from a lead superseded by a newer application are note-only.
+		$current_lead_id = (string) $order->get_meta( '_paypossible_lead_id' );
+		if ( '' !== $current_lead_id && $current_lead_id !== $lead_id ) {
+			return;
+		}
+
 		switch ( $lead_status ) {
 			case 'declined':
 				if ( ! $order->has_status( array( 'failed', 'cancelled', 'refunded' ) ) ) {

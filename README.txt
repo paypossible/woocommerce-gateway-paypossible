@@ -8,7 +8,7 @@ Requires at least: 4.0
 
 Tested up to: 6.6
 
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 
 License: MIT
 
@@ -98,6 +98,11 @@ When they come back to pay for the same order (for example via My Account → Or
 
 == Changelog ==
 
+= 1.2.1 =
+* Fix: when a customer cancels their PayPossible order and then checks out again on the same WooCommerce order, the order now points at the new PayPossible order. Previously it kept the cancelled order's id, so shipping, cancelling, or refunding from WooCommerce targeted the cancelled order and PayPossible rejected it (HTTP 403).
+* Starting a new application also clears the "already notified" ship / cancel / refund flags left over from the previous PayPossible order.
+* Late webhooks from a replaced PayPossible order or lead are recorded as order notes but no longer change the WooCommerce order status.
+
 = 1.2.0 =
 * Resume an existing PayPossible application instead of starting a new one. When a customer retries payment on an order that already has a PayPossible lead with an "approved" or "customer" loan, and the lead's PayPossible cart still matches the order, they are redirected back to the original application. Previously every retry created a second application, which only saw the customer's remaining open-to-buy.
 * If PayPossible can't be reached to check for an existing application, checkout shows an error and asks the customer to try again instead of creating a duplicate application. Failures are logged (WooCommerce > Status > Logs, source: paypossible).
@@ -141,6 +146,9 @@ Fixes
 * Initial release
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+Fixes ship / cancel / refund failing with a 403 on orders where the customer cancelled and started a new PayPossible application.
 
 = 1.2.0 =
 Customers who return to pay for an order are sent back to their existing PayPossible application instead of starting a new one.
