@@ -173,7 +173,7 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 		);
 
 		if ( is_wp_error( $response ) ) {
-			$this->log_api_failure( 'cart_create', $cart_endpoint, $response );
+			$this->log_api_failure( $order, 'cart_create', $cart_endpoint, $response );
 			$message = __( 'There was an error transferring cart. Please try again.', 'woocommerce-gateway-paypossible' );
 			wc_add_notice( $message, 'error' );
 			return array(
@@ -186,7 +186,7 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 		$response_data = json_decode( $response_body, true );
 
 		if ( ! isset( $response_data['url'] ) ) {
-			$this->log_api_failure( 'cart_create', $cart_endpoint, $response );
+			$this->log_api_failure( $order, 'cart_create', $cart_endpoint, $response );
 			$message = __( 'There was an error transferring cart. Please try again.', 'woocommerce-gateway-paypossible' );
 			wc_add_notice( $message, 'error' );
 			return array(
@@ -215,6 +215,13 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 			'email'      => $order->get_billing_email(),
 			'phone'      => $order->get_billing_phone(),
 		);
+
+		// WC only records the IP on admin-created orders after payment, on the
+		// thank-you page. This request comes from the paying customer, so use
+		// their IP now. update_status() saves it once the lead is created.
+		if ( '' === (string) $order->get_customer_ip_address() ) {
+			$order->set_customer_ip_address( WC_Geolocation::get_ip_address() );
+		}
 
 		$request_data = wp_json_encode(
 			array(
@@ -245,7 +252,7 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 		);
 
 		if ( is_wp_error( $response ) ) {
-			$this->log_api_failure( 'lead_create', $lead_endpoint, $response );
+			$this->log_api_failure( $order, 'lead_create', $lead_endpoint, $response );
 			$message = __( 'There was an error starting application. Please try again.', 'woocommerce-gateway-paypossible' );
 			wc_add_notice( $message, 'error' );
 			return array(
@@ -258,7 +265,7 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 		$response_data = json_decode( $response_body, true );
 
 		if ( ! isset( $response_data['app_url'] ) ) {
-			$this->log_api_failure( 'lead_create', $lead_endpoint, $response );
+			$this->log_api_failure( $order, 'lead_create', $lead_endpoint, $response );
 			$message = __( 'There was an error starting application. Please try again.', 'woocommerce-gateway-paypossible' );
 			wc_add_notice( $message, 'error' );
 			return array(
@@ -405,11 +412,11 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 		$response = $this->send_paypossible_request( $path, null, 'GET' );
 
 		if ( is_wp_error( $response ) || wp_remote_retrieve_response_code( $response ) >= 500 ) {
-			$this->log_api_failure( 'lead_lookup', $endpoint, $response );
+			$this->log_api_failure( $order, 'lead_lookup', $endpoint, $response );
 			return new WP_Error( 'lead_lookup_failed', __( 'Could not read PayPossible lead.', 'woocommerce-gateway-paypossible' ) );
 		}
 		if ( wp_remote_retrieve_response_code( $response ) >= 300 ) {
-			$this->log_api_failure( 'lead_lookup', $endpoint, $response );
+			$this->log_api_failure( $order, 'lead_lookup', $endpoint, $response );
 			return null;
 		}
 
@@ -439,11 +446,11 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 		$response  = $this->send_paypossible_request( $cart_path, null, 'GET' );
 
 		if ( is_wp_error( $response ) || wp_remote_retrieve_response_code( $response ) >= 500 ) {
-			$this->log_api_failure( 'cart_lookup', $cart_url, $response );
+			$this->log_api_failure( $order, 'cart_lookup', $cart_url, $response );
 			return new WP_Error( 'cart_lookup_failed', __( 'Could not read PayPossible cart.', 'woocommerce-gateway-paypossible' ) );
 		}
 		if ( wp_remote_retrieve_response_code( $response ) >= 300 ) {
-			$this->log_api_failure( 'cart_lookup', $cart_url, $response );
+			$this->log_api_failure( $order, 'cart_lookup', $cart_url, $response );
 			return null;
 		}
 
@@ -909,30 +916,30 @@ class WC_Gateway_PayPossible extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Log an API failure via the WC logger. Includes the endpoint, HTTP
-	 * status code, and response body (or WP_Error details for network
+	 * Log an API failure via the WC logger. Includes the WC order id and how
+	 * the order was created (checkout, store-api, admin, ...), the endpoint,
+	 * HTTP status code, and response body (or WP_Error details for network
 	 * failures). Never logs the outgoing request body or headers, so the
-	 * API token stays out of the log.
+	 * API token and customer details stay out of the log.
 	 *
+	 * @param WC_Order       $order    The WooCommerce order being processed.
 	 * @param string         $stage    Short label for where the failure occurred.
 	 * @param string         $endpoint The full URL we tried to hit.
 	 * @param array|WP_Error $response The wp_remote_* result.
 	 */
-	private function log_api_failure( $stage, $endpoint, $response ) {
+	private function log_api_failure( $order, $stage, $endpoint, $response ) {
+		$detail = array(
+			'stage'       => $stage,
+			'order_id'    => $order->get_id(),
+			'created_via' => $order->get_created_via(),
+			'endpoint'    => $endpoint,
+		);
 		if ( is_wp_error( $response ) ) {
-			$detail = array(
-				'stage'    => $stage,
-				'endpoint' => $endpoint,
-				'wp_error' => $response->get_error_code(),
-				'message'  => $response->get_error_message(),
-			);
+			$detail['wp_error'] = $response->get_error_code();
+			$detail['message']  = $response->get_error_message();
 		} else {
-			$detail = array(
-				'stage'     => $stage,
-				'endpoint'  => $endpoint,
-				'http_code' => (int) wp_remote_retrieve_response_code( $response ),
-				'response'  => wp_remote_retrieve_body( $response ),
-			);
+			$detail['http_code'] = (int) wp_remote_retrieve_response_code( $response );
+			$detail['response']  = wp_remote_retrieve_body( $response );
 		}
 		if ( function_exists( 'wc_get_logger' ) ) {
 			wc_get_logger()->error( wp_json_encode( $detail ), array( 'source' => 'paypossible' ) );
