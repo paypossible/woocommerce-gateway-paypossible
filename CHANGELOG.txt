@@ -1,5 +1,9 @@
 *** WooCommerce PayPossible Gateway Changelog ***
 
+2027-01-01 - version 1.2.2
+* Fix: admin-created orders paid through the customer payment link failed to start an application with HTTP 400 {"ip_address":["This field may not be blank."]}. WooCommerce only records the customer IP on those orders after payment, on the thank-you page. process_payment() now fills an empty customer IP from WC_Geolocation::get_ip_address() (the paying customer's request) before creating the lead, and saves it on the order once the lead is created.
+* API failure log entries (WooCommerce -> Status -> Logs, source: paypossible) now include the WC order_id and the order's created_via (checkout, store-api, admin, ...), so a failure can be traced to its order.
+
 2026-11-30 - version 1.2.1
 * Fix: _paypossible_order_id was only written on the first order-type webhook, so after a customer cancelled their PayPossible order and checked out again on the same WC order, the WC order kept pointing at the cancelled PayPossible order. Merchant ship / cancel / refund then hit the cancelled order and PayPossible returned 403. process_payment() now clears _paypossible_order_id when it creates a new lead, so the new PayPossible order's first webhook fills it in. The old id is recorded in _paypossible_retired_order_ids and an order note records the replacement.
 * Creating a new lead also clears _paypossible_shipped_notified, _paypossible_refunded_notified, and _paypossible_cancelled_notified, which described the previous PayPossible order (e.g. cancelling the old order set the cancel flag and would have blocked cancelling the new one).

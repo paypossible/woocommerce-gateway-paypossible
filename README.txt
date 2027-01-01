@@ -8,7 +8,7 @@ Requires at least: 4.0
 
 Tested up to: 6.6
 
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 
 License: MIT
 
@@ -98,6 +98,10 @@ When they come back to pay for the same order (for example via My Account → Or
 
 == Changelog ==
 
+= 1.2.2 =
+* Fix: orders created in the WooCommerce admin and paid through the customer payment link could not start a PayPossible application ("ip_address may not be blank"). The plugin now records the paying customer's IP address when WooCommerce hasn't saved one yet.
+* PayPossible error log entries now include the WooCommerce order id and how the order was created, so failures can be traced to a specific order.
+
 = 1.2.1 =
 * Fix: when a customer cancels their PayPossible order and then checks out again on the same WooCommerce order, the order now points at the new PayPossible order. Previously it kept the cancelled order's id, so shipping, cancelling, or refunding from WooCommerce targeted the cancelled order and PayPossible rejected it (HTTP 403).
 * Starting a new application also clears the "already notified" ship / cancel / refund flags left over from the previous PayPossible order.
@@ -146,6 +150,9 @@ Fixes
 * Initial release
 
 == Upgrade Notice ==
+
+= 1.2.2 =
+Fixes "ip_address may not be blank" errors when customers pay for admin-created orders with PayPossible.
 
 = 1.2.1 =
 Fixes ship / cancel / refund failing with a 403 on orders where the customer cancelled and started a new PayPossible application.
